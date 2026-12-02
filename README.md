@@ -102,3 +102,7 @@ GitHub Actions (in `.github/`):
 - **Dependabot** (`dependabot.yml`) opens weekly pull requests for dependency and action updates, with minor and patch updates grouped together.
 
 No secrets are needed: the tests use fake AI providers and fake job boards.
+
+## License
+
+Draftline is released under the [MIT License](LICENSE).
