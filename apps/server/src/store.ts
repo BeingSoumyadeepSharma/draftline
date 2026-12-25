@@ -219,6 +219,11 @@ export function createStore(path: string) {
     ...createDiscoveryStore(db),
     ...createBackupStore(db),
 
+    /** Lets go of the database file. Windows can't delete it while it's open. */
+    close(): void {
+      db.close();
+    },
+
     /** The saved profile, or an empty one before the first save. */
     getProfile(): Profile {
       const row = db.prepare("SELECT data FROM profile WHERE id = 1").get() as unknown as
