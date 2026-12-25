@@ -15,6 +15,14 @@ Open http://127.0.0.1:5173 and choose an AI provider under **AI settings**. Draf
 
 Your profile and API key are stored in `data/draftline.db`, which is ignored by git. Importing a resume sends it to the provider you chose: Claude receives the PDF, and other providers receive its text.
 
+## Back up your data
+
+Your data exists only on your computer, so back it up now and then. The **Backup** tab can:
+
+- **Download a backup:** one file with your profile, resume, saved answers, applications, tailored documents and job searches. API keys, AI settings and search source settings are left out. The file isn't encrypted, so keep it somewhere private.
+- **Restore a backup:** Draftline checks the file and shows what's in it before replacing anything. The last restore can be undone.
+- **Export your applications** as a CSV file for Excel or Google Sheets.
+
 ## Run with Docker
 
 To run Draftline on another computer without installing Node or pnpm, use Docker:
@@ -61,12 +69,13 @@ Chrome extension (apps/extension)          Local server (apps/server, port 8787)
      detect.ts  reads the form and job              ▲
      fill.ts    fills the fields                     │ fetch /api/... (via Vite proxy)
                                              Web app (apps/web, port 5173)
-                                               Profile, Saved answers, AI settings
+                                               Profile, Saved answers, Backup, ...
 ```
 
 - Rule-based filling (`apps/extension/src/match.ts`) runs without AI.
 - AI calls always go through the local server, which holds the API key.
 - Job discovery (`apps/server/src/discovery.ts`) finds jobs two ways on your chosen interval (every 15 minutes by default) while the server runs: searches by position across companies (`search.ts`: Remotive and Arbeitnow without keys, Adzuna and Brave web search with free keys), and the public job boards of companies you follow. The extension shows a desktop notification for each newly posted match.
+- Backup and restore (`apps/server/src/backup.ts`) copies the tables listed in `BACKUP_TABLES`. Add any new table there, unless it holds keys.
 - Types and schemas shared by all three parts live in `packages/shared`.
 
 Each source file starts with a comment explaining its job; start with

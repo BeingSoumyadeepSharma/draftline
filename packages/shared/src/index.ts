@@ -216,6 +216,28 @@ export type Status = { aiConfigured: boolean };
 export type ResumeParseResult = { profile: Profile };
 export type ApiError = { error: string };
 
+// --- Backup and restore ---
+/** What a backup file, or the data saved now, contains. */
+export type BackupSummary = {
+  createdAt: string;
+  /** The name on the profile. */
+  name: string;
+  /** The saved resume's file name. */
+  resume: string | null;
+  /** Saved answers that aren't blank. */
+  answers: number;
+  applications: number;
+  /** Tailored resumes and cover letters. */
+  documents: number;
+  /** Followed companies and position searches. */
+  searches: number;
+};
+export type BackupInfo = {
+  current: BackupSummary;
+  /** When a backup was last restored, if that can still be undone. */
+  restoredAt: string | null;
+};
+
 // --- Jobs and AI drafts (Phase 3) ---
 
 export const JobInputSchema = z.object({

@@ -9,6 +9,8 @@ import type {
   Answer,
   AnswerInput,
   ApiError,
+  BackupInfo,
+  BackupSummary,
   CoverLetter,
   DiscoveryPreferences,
   DiscoveryState,
@@ -88,6 +90,16 @@ export const api = {
   /** Opened in a new tab; the time stops the browser showing an old copy. */
   previewUrl: (id: string, kind: DocumentKind) =>
     `/api/jobs/${id}/documents/${kind}/preview?t=${Date.now()}`,
+
+  // Backup tab. The two addresses are opened as downloads.
+  backupUrl: "/api/backup",
+  applicationsCsvUrl: "/api/applications.csv",
+  backupInfo: () => request<BackupInfo>("/backup/info"),
+  checkBackup: (file: File) =>
+    request<BackupSummary>("/backup/check", { method: "POST", body: file }),
+  restoreBackup: (file: File) =>
+    request<BackupInfo>("/backup/restore", { method: "POST", body: file }),
+  undoRestore: () => request<BackupInfo>("/backup/undo", { method: "POST" }),
 
   getProfile: () => request<Profile>("/profile"),
   saveProfile: (profile: Profile) =>
