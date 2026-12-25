@@ -18,10 +18,28 @@ const job = {
   description: "Build things. ".repeat(30),
 };
 
+// Older databases on disk. Everything opened is closed before the folder is
+// deleted, even when a test fails, because Windows can't delete open files.
+let dir: string;
+let opened: Array<{ close(): void }>;
+const useTempFolder = () => {
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "draftline-"));
+    opened = [];
+  });
+  afterEach(() => {
+    for (const db of opened) db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+};
+const openStore = (file: string) => {
+  const store = createStore(file);
+  opened.push(store);
+  return store;
+};
+
 describe("upgrading a database from before tracking", () => {
-  let dir: string;
-  beforeEach(() => (dir = mkdtempSync(path.join(tmpdir(), "draftline-"))));
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  useTempFolder();
 
   it("adds the tracking columns and keeps existing jobs", () => {
     const file = path.join(dir, "draftline.db");
@@ -35,11 +53,11 @@ describe("upgrading a database from before tracking", () => {
     ).run();
     old.close();
 
-    const store = createStore(file);
+    const store = openStore(file);
     const row = store.getJob("j1")!;
     expect(row).toMatchObject({ title: "Old job", status: "saved", appliedAt: null, notes: "" });
     // Opening it again must not try to add the columns twice.
-    expect(() => createStore(file)).not.toThrow();
+    expect(() => openStore(file)).not.toThrow();
   });
 });
 
@@ -152,26 +170,23 @@ describe("tracker API", () => {
 });
 
 describe("upgrading discovery tables from before live tracking", () => {
-  it("treats existing discovered jobs as already listed, so they never alert", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "draftline-"));
-    try {
-      const file = path.join(dir, "draftline.db");
-      const old = new DatabaseSync(file);
-      old.exec(`CREATE TABLE discovered_jobs (
-        id TEXT PRIMARY KEY, source_id TEXT NOT NULL, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
-        company TEXT NOT NULL, location TEXT NOT NULL, description TEXT NOT NULL, posted_at TEXT,
-        first_seen_at TEXT NOT NULL, rule_score INTEGER NOT NULL, matched_skills TEXT NOT NULL,
-        ai_score INTEGER, ai_reason TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', job_id TEXT)`);
-      old.prepare(
-        "INSERT INTO discovered_jobs (id, source_id, url, title, company, location, description, first_seen_at, rule_score, matched_skills) VALUES ('d1', 's1', 'https://x.com/1', 'Old', 'X', '', '', '2026-11-11T00:00:00Z', 0, '[]')",
-      ).run();
-      old.close();
+  useTempFolder();
 
-      const store = createStore(file);
-      expect(store.listDiscovered()[0]).toMatchObject({ title: "Old", baseline: true, seenAt: null });
-      expect(store.alertsSince("2026-01-01T00:00:00Z")).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it("treats existing discovered jobs as already listed, so they never alert", () => {
+    const file = path.join(dir, "draftline.db");
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE discovered_jobs (
+      id TEXT PRIMARY KEY, source_id TEXT NOT NULL, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+      company TEXT NOT NULL, location TEXT NOT NULL, description TEXT NOT NULL, posted_at TEXT,
+      first_seen_at TEXT NOT NULL, rule_score INTEGER NOT NULL, matched_skills TEXT NOT NULL,
+      ai_score INTEGER, ai_reason TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new', job_id TEXT)`);
+    old.prepare(
+      "INSERT INTO discovered_jobs (id, source_id, url, title, company, location, description, first_seen_at, rule_score, matched_skills) VALUES ('d1', 's1', 'https://x.com/1', 'Old', 'X', '', '', '2026-11-11T00:00:00Z', 0, '[]')",
+    ).run();
+    old.close();
+
+    const store = openStore(file);
+    expect(store.listDiscovered()[0]).toMatchObject({ title: "Old", baseline: true, seenAt: null });
+    expect(store.alertsSince("2026-01-01T00:00:00Z")).toEqual([]);
   });
 });
