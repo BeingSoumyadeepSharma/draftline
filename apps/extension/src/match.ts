@@ -14,8 +14,11 @@ export type Decision =
   | { status: "ready"; value: string; source: string; note?: string }
   /** A likely match the user must opt in to. Unticked by default. */
   | { status: "confirm"; value: string; source: string; note: string }
-  /** canDraft: no rule or saved answer covers it, so AI may suggest a draft. */
-  | { status: "needs_you"; reason: string; canDraft?: boolean }
+  /**
+   * canDraft: no rule or saved answer covers it, so AI may suggest a draft.
+   * canSave: an answer saved for this question would fill it next time.
+   */
+  | { status: "needs_you"; reason: string; canDraft?: boolean; canSave?: boolean }
   | { status: "skip"; reason: string };
 
 export type MatchData = {
@@ -31,7 +34,7 @@ export type MatchData = {
 export const RESUME_VALUE = "__resume__";
 export const COVER_LETTER_VALUE = "__cover_letter__";
 
-const normalize = (text: string) =>
+export const normalize = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -141,6 +144,16 @@ function withOptions(
   return { status: "ready", value: filled, source, note: field.note };
 }
 
+/** The saved answer on a topic, even if it's still blank. The first one wins. */
+export const answerForIntent = (intent: string, answers: Answer[]): Answer | undefined =>
+  answers.find((answer) => {
+    const theirs = intentsOf(answer.question);
+    return theirs.length === 1 && theirs[0] === intent;
+  });
+
+/** Several ticked boxes can't be saved as one answer and filled back. */
+const isSavable = (field: FieldDescriptor) => field.kind !== "checkboxes";
+
 export function matchField(field: FieldDescriptor, data: MatchData): Decision {
   if (field.currentValue) return { status: "skip", reason: "Already filled" };
 
@@ -182,12 +195,9 @@ export function matchField(field: FieldDescriptor, data: MatchData): Decision {
     };
   }
   if (intents.length === 1) {
-    const saved = data.answers.find((answer) => {
-      const theirs = intentsOf(answer.question);
-      return theirs.length === 1 && theirs[0] === intents[0];
-    });
+    const saved = answerForIntent(intents[0]!, data.answers);
     if (!saved?.answer.trim()) {
-      return { status: "needs_you", reason: "No saved answer yet" };
+      return { status: "needs_you", reason: "No saved answer yet", canSave: isSavable(field) };
     }
     // An answer about "this country" may not hold for a job in a named one.
     const placeSpecific =
@@ -217,5 +227,6 @@ export function matchField(field: FieldDescriptor, data: MatchData): Decision {
     status: "needs_you",
     reason: "No saved answer for this question",
     canDraft: true,
+    canSave: isSavable(field),
   };
 }
