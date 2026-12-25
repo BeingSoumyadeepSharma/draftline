@@ -1,5 +1,5 @@
 /**
- * Entry point of the web app (http://127.0.0.1:5173): a top bar with five tabs.
+ * Entry point of the web app (http://127.0.0.1:5173): a top bar with six tabs.
  *
  * All pages stay mounted and are hidden with the `hidden` attribute, so
  * switching tabs never loses unsaved edits.
@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { AiSettingsPage } from "./AiSettingsPage";
 import { AnswersPage } from "./AnswersPage";
 import { ApplicationsPage } from "./ApplicationsPage";
+import { BackupPage } from "./BackupPage";
 import { DiscoverPage } from "./DiscoverPage";
 import { ProfilePage } from "./ProfilePage";
 import "./styles.css";
@@ -22,6 +23,7 @@ const TABS = [
   { id: "discover", label: "Discover" },
   { id: "applications", label: "Applications" },
   { id: "ai", label: "AI settings" },
+  { id: "backup", label: "Backup" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -83,6 +85,9 @@ function App() {
       </main>
       <main hidden={tab !== "ai"}>
         <AiSettingsPage onSaved={() => setAiVersion((v) => v + 1)} />
+      </main>
+      <main hidden={tab !== "backup"}>
+        <BackupPage active={tab === "backup"} />
       </main>
     </div>
   );

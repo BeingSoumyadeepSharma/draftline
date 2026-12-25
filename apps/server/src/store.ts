@@ -11,6 +11,7 @@
  *   documents    tailored resume and cover letter per job, with approved PDFs
  *   job_events   each job's timeline: status changes, submissions, follow-ups
  *   discovery_*  job boards to check and the postings found (discovery-store.ts)
+ *   restore_undo one row: the data replaced by the last restore (backup.ts)
  *   ai_settings  one row: the chosen AI provider, address, model and key
  *
  * Single-row tables use id = 1. node:sqlite returns plain records, so results
@@ -18,6 +19,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { createBackupStore } from "./backup.js";
 import { createDiscoveryStore } from "./discovery-store.js";
 import {
   EMPTY_PROFILE,
@@ -215,6 +217,7 @@ export function createStore(path: string) {
   return {
     // Job discovery tables and queries live in discovery-store.ts.
     ...createDiscoveryStore(db),
+    ...createBackupStore(db),
 
     /** The saved profile, or an empty one before the first save. */
     getProfile(): Profile {

@@ -11,6 +11,7 @@
  *   /api/jobs/:id/tracking, ...     application status, follow-ups, timeline
  *   /api/discovery/*                job boards to watch and the ranked shortlist
  *   /api/answers                    saved answers to common questions
+ *   /api/backup, ...                backup, restore, and applications as CSV
  *
  * createApp receives its dependencies (database, AI service) as arguments, so
  * tests can pass an in-memory database and a fake AI.
@@ -33,6 +34,8 @@ import {
   SearchProvidersInputSchema,
   type AiSettingsView,
   type ApiError,
+  type BackupInfo,
+  type BackupSummary,
   TailoredResumeSchema,
   TrackingUpdateSchema,
   type AlertsResponse,
@@ -50,16 +53,18 @@ import {
 } from "@draftline/shared";
 import { aiSettingsView, type AiService } from "./ai.js";
 import { AiError } from "./ai-error.js";
+import { BackupError } from "./backup.js";
 import { fetchBoard, parseBoardUrl } from "./boards.js";
 import { discoveryDeps, isDiscoveryRunning, nextRunAt, runDiscovery } from "./discovery.js";
 import { resolveSearchSettings, searchProvidersView, type SearchEnv } from "./search.js";
 import { cleanTailoredResume, draftCoverLetter, tailorResume } from "./documents.js";
 import { analyzeJob, buildFacts, draftAnswers } from "./jobs.js";
 import { documentFileName, renderCoverLetter, renderResume } from "./pdf.js";
-import type { JobRow, Store } from "./store.js";
+import { today, type JobRow, type Store } from "./store.js";
 
 export const SERVER_PORT = 8787;
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
+const MAX_BACKUP_BYTES = 300 * 1024 * 1024;
 
 const ALLOWED_HOSTS = new Set([
   `127.0.0.1:${SERVER_PORT}`,
@@ -598,6 +603,67 @@ export function createApp({ store, ai, hasEnvClaudeKey, fetchBoards, env }: Deps
     store.deleteAnswer(c.req.param("id"))
       ? c.body(null, 204)
       : c.json(fail("Answer not found"), 404),
+  );
+
+  // --- Backup and restore (backup.ts) ---
+
+  const backupBodyLimit = bodyLimit({
+    maxSize: MAX_BACKUP_BYTES,
+    onError: (c) => c.json(fail("That file is too large to be a Draftline backup"), 413),
+  });
+  const download = (c: Context, name: string, type: string, body: string) =>
+    c.body(body, 200, {
+      "content-type": type,
+      "content-disposition": `attachment; filename="${name}"`,
+      "cache-control": "no-store",
+    });
+  const backupFailure = (c: Context, error: unknown) => {
+    if (error instanceof BackupError) return c.json(fail(error.message), 400);
+    throw error;
+  };
+  // A check of the job boards writes as it goes, so data can't be swapped then.
+  const CHECKING_BOARDS = "Draftline is checking for new jobs right now. Try again in a minute.";
+
+  app.get("/api/backup", (c) =>
+    download(c, `draftline-backup-${today()}.json`, "application/json", store.createBackup()),
+  );
+
+  app.get("/api/backup/info", (c) => c.json<BackupInfo>(store.getBackupInfo()));
+
+  // Says what's in a backup file without changing anything.
+  app.post("/api/backup/check", backupBodyLimit, async (c) => {
+    try {
+      return c.json<BackupSummary>(store.checkBackup(await c.req.text()));
+    } catch (error) {
+      return backupFailure(c, error);
+    }
+  });
+
+  app.post("/api/backup/restore", backupBodyLimit, async (c) => {
+    const text = await c.req.text();
+    if (isDiscoveryRunning()) return c.json(fail(CHECKING_BOARDS), 409);
+    try {
+      store.restoreBackup(text);
+      return c.json<BackupInfo>(store.getBackupInfo());
+    } catch (error) {
+      return backupFailure(c, error);
+    }
+  });
+
+  app.post("/api/backup/undo", (c) => {
+    if (isDiscoveryRunning()) return c.json(fail(CHECKING_BOARDS), 409);
+    return store.undoRestore()
+      ? c.json<BackupInfo>(store.getBackupInfo())
+      : c.json(fail("There is no restore to undo"), 404);
+  });
+
+  app.get("/api/applications.csv", (c) =>
+    download(
+      c,
+      `draftline-applications-${today()}.csv`,
+      "text/csv; charset=utf-8",
+      store.exportApplicationsCsv(),
+    ),
   );
 
   // Anything unexpected: log the details here, show the user a plain message.

@@ -67,6 +67,7 @@ body {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -608,4 +609,56 @@ a.ghost {
   .add-search {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* --- Backup tab --- */
+
+/* A download is a link that looks like the buttons beside it. */
+.button-link {
+  display: inline-block;
+  padding: 7px 12px;
+  border-radius: 7px;
+  text-decoration: none;
+}
+
+.button-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.backup-actions {
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+/* Text buttons line up with the text above: this cancels their padding. */
+.backup-actions > .ghost:first-child {
+  margin-left: -12px;
+}
+
+.compare {
+  width: 100%;
+  margin: 14px 0;
+  border-collapse: collapse;
+}
+
+.compare th,
+.compare td {
+  padding: 7px 10px 7px 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.compare thead td,
+.compare thead th {
+  border-top: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.compare tbody th {
+  font-weight: 400;
+  color: var(--muted);
 }
