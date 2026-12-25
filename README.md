@@ -45,6 +45,8 @@ In Chrome, open `chrome://extensions`, turn on Developer mode, choose **Load unp
 
 The side panel's **Documents** card has one row per document (resume and cover letter), each saying what filling will attach. From a row you can tailor the resume or write the cover letter with AI, review the draft, or discard it to go back to your saved resume.
 
+When a question has no saved answer, choose **Save an answer** in the side panel to keep yours for future applications. It starts with whatever you've typed on the page. You can save an edited AI draft the same way, and change any of them later under **Saved answers**.
+
 Draftline fills only the fields you leave ticked. It never submits an application, and on multi-step forms it never moves to the next step for you.
 
 LinkedIn's terms forbid tools that automate activity on the site. Draftline acts only on the Easy Apply step you have open and only when you click Fill, which lowers the risk to your account but does not remove it.

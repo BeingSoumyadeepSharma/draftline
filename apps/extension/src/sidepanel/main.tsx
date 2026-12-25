@@ -5,6 +5,7 @@
  *   3. runs match.ts on every field and lists them as Ready to fill,
  *      AI drafts or Needs you
  *   4. on Fill, sends the ticked values to the content script
+ *   5. saves an answer for future applications when the user asks (save-answer.ts)
  *
  * AI work (fit check, drafts) goes through the local server, which holds the API
  * key; the panel never calls an AI provider directly.
@@ -30,7 +31,9 @@ import {
   matchField,
   RESUME_VALUE,
   type Decision,
+  type MatchData,
 } from "../match";
+import { isUnsavedOnPage, mentionsCompany, planSave, savedEntryFor } from "../save-answer";
 import type {
   ContentMessage,
   FieldDescriptor,
@@ -49,7 +52,7 @@ type View =
   | { state: "loading" }
   | { state: "server_down" }
   | { state: "no_form"; reachable: boolean }
-  | { state: "ready"; site: string; rows: Row[]; job: PageJob | null };
+  | { state: "ready"; site: string; rows: Row[]; job: PageJob | null; data: MatchData };
 
 /** An AI draft plus the user's edits to it. */
 type Draft = AnswerDraft & { value: string };
@@ -71,9 +74,9 @@ async function deleteJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function postJson<T>(path: string, body: unknown, method = "POST"): Promise<T> {
   const response = await fetch(`${API}${path}`, {
-    method: "POST",
+    method,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -338,6 +341,123 @@ function DocumentsCard({
   );
 }
 
+/** A list for questions with known choices, otherwise a text box. */
+function AnswerInput({
+  field,
+  value,
+  placeholder,
+  autoFocus,
+  onChange,
+}: {
+  field: FieldDescriptor;
+  value: string;
+  placeholder: string;
+  autoFocus?: boolean;
+  onChange: (value: string) => void;
+}) {
+  if (field.options.length > 0) {
+    return (
+      <select
+        aria-label={field.label}
+        autoFocus={autoFocus}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">Choose…</option>
+        {field.options.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  return (
+    <textarea
+      aria-label={field.label}
+      autoFocus={autoFocus}
+      rows={field.kind === "textarea" ? 6 : 2}
+      value={value}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+/** A question with nothing saved for it, and a way to save an answer. */
+function UnsavedRow({
+  field,
+  note,
+  canSave,
+  editing,
+  savedAs,
+  saving,
+  onEdit,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  field: FieldDescriptor;
+  note: string;
+  canSave: boolean;
+  /** The answer being written, or undefined while the editor is closed. */
+  editing: string | undefined;
+  /** The existing saved question this answer will be stored under, if any. */
+  savedAs: string | null;
+  saving: boolean;
+  onEdit: () => void;
+  onChange: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="row manual">
+      <div className="row-body">
+        <span className="row-label">
+          {field.label}
+          {field.required && <span className="req"> required</span>}
+        </span>
+        <span className="row-note">{note}</span>
+        {canSave && editing === undefined && (
+          <div className="docs-actions">
+            <button className="ghost small" onClick={onEdit}>
+              Save an answer
+            </button>
+          </div>
+        )}
+        {editing !== undefined && (
+          <>
+            <AnswerInput
+              field={field}
+              value={editing}
+              placeholder="Your answer"
+              autoFocus
+              onChange={onChange}
+            />
+            <span className="row-note">
+              {savedAs && savedAs !== field.label
+                ? `Saved as your answer to "${savedAs}" and used for similar questions.`
+                : "Used whenever an application asks this question."}
+            </span>
+            <div className="docs-actions">
+              <button
+                className="ghost small"
+                disabled={saving || !editing.trim()}
+                onClick={onSave}
+              >
+                {saving ? "Saving…" : "Save for next time"}
+              </button>
+              <button className="ghost small" disabled={saving} onClick={onCancel}>
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * One AI draft: editable, unticked until the user chooses it, with its
  * sources and any warnings. Can't be ticked while empty or over the limit.
@@ -347,15 +467,22 @@ function DraftRow({
   draft,
   checked,
   result,
+  saved,
+  saving,
   onToggle,
   onChange,
+  onSave,
 }: {
   field: FieldDescriptor;
   draft: Draft;
   checked: boolean;
   result?: FillResult;
+  /** The text as it stands now is already a saved answer. */
+  saved: boolean;
+  saving: boolean;
   onToggle: () => void;
   onChange: (value: string) => void;
+  onSave: () => void;
 }) {
   const over = field.maxLength ? draft.value.length > field.maxLength : false;
   return (
@@ -369,23 +496,12 @@ function DraftRow({
       />
       <div className="row-body">
         <span className="row-label">{field.label}</span>
-        {field.options.length > 0 ? (
-          <select value={draft.value} onChange={(e) => onChange(e.target.value)}>
-            <option value="">Choose…</option>
-            {field.options.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <textarea
-            rows={field.kind === "textarea" ? 6 : 2}
-            value={draft.value}
-            placeholder="No draft. Write your own answer."
-            onChange={(e) => onChange(e.target.value)}
-          />
-        )}
+        <AnswerInput
+          field={field}
+          value={draft.value}
+          placeholder="No draft. Write your own answer."
+          onChange={onChange}
+        />
         {field.maxLength && (
           <span className={over ? "row-error" : "row-note"}>
             {draft.value.length} / {field.maxLength} characters
@@ -401,6 +517,15 @@ function DraftRow({
         )}
         {draft.note && <span className="row-note">{draft.note}</span>}
         {result && !result.ok && <span className="row-error">{result.reason}</span>}
+        <div className="docs-actions">
+          <button
+            className="ghost small"
+            disabled={saved || saving || !draft.value.trim()}
+            onClick={onSave}
+          >
+            {saved ? "Saved for next time" : saving ? "Saving…" : "Save for next time"}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -422,6 +547,11 @@ function App() {
   const [creatingDoc, setCreatingDoc] = useState<DocumentKind | null>(null);
   const [savedResume, setSavedResume] = useState<string | null>(null);
   const [marking, setMarking] = useState(false);
+  /** Answers being written to save, by field key. */
+  const [editing, setEditing] = useState<Record<string, string>>({});
+  /** What was saved from this panel, by field key. */
+  const [savedValues, setSavedValues] = useState<Record<string, string>>({});
+  const [savingKey, setSavingKey] = useState<string | null>(null);
   const jobUrl = useRef<string | null>(null);
 
   const scan = useCallback(async () => {
@@ -472,11 +602,12 @@ function App() {
         docs?.coverLetter?.status === "approved" ? "Tailored cover letter (approved)" : null,
     };
 
+    const matchData: MatchData = { ...data, tailored };
     const rows = page.fields.map((field) => ({
       field,
-      decision: matchField(field, { ...data, tailored }),
+      decision: matchField(field, matchData),
     }));
-    setView({ state: "ready", site: page.site, rows, job: page.job });
+    setView({ state: "ready", site: page.site, rows, job: page.job, data: matchData });
     setSelected(
       new Set(
         rows
@@ -485,10 +616,12 @@ function App() {
       ),
     );
 
-    // Answer drafts belong to one job; keep them across rescans of it.
+    // Answers being written and drafts belong to one job; keep them across rescans of it.
     if (url !== jobUrl.current) {
       jobUrl.current = url;
       setDrafts({});
+      setEditing({});
+      setSavedValues({});
     }
     setJobRecord(record);
     setDocuments(docs);
@@ -687,6 +820,82 @@ function App() {
     }
   }
 
+  function closeEditor(key: string) {
+    setEditing(({ [key]: _closed, ...rest }) => rest);
+  }
+
+  /** Opens the editor with whatever the user has typed on the page so far. */
+  async function editAnswer(field: FieldDescriptor) {
+    const reply = await sendToPage<ScanResponse>({ type: "scan" });
+    const onPage =
+      reply.kind === "ok" ? reply.data.fields.find((f) => f.key === field.key) : undefined;
+    setEditing((current) => ({
+      ...current,
+      [field.key]: onPage?.currentValue ?? field.currentValue,
+    }));
+  }
+
+  /** Saves an answer for future applications. The page itself isn't changed. */
+  async function saveAnswer(field: FieldDescriptor, value: string) {
+    if (view.state !== "ready") return;
+    const company = jobRecord?.company || view.job?.company || "";
+    if (
+      mentionsCompany(value, company) &&
+      !confirm(
+        `This answer mentions ${company}, and will also be used at other companies. Save it anyway?`,
+      )
+    ) {
+      return;
+    }
+    setSavingKey(field.key);
+    setError(null);
+    try {
+      // Read again: answers may have been edited in the web app since the scan.
+      const latest = await getJson<Answer[]>("/answers");
+      const existing = savedEntryFor(field.label, latest)?.answer.trim();
+      if (existing && existing !== savedValues[field.key] && existing !== value.trim()) {
+        throw new Error(
+          "You already have a different saved answer for this question. Edit it under Saved answers in Draftline.",
+        );
+      }
+      const { id, input } = planSave(field.label, value, latest);
+      const saved = id
+        ? await postJson<Answer>(`/answers/${id}`, input, "PUT")
+        : await postJson<Answer>("/answers", input);
+      const answers = id ? latest.map((a) => (a.id === id ? saved : a)) : [...latest, saved];
+      setSavedValues((current) => ({ ...current, [field.key]: saved.answer }));
+      closeEditor(field.key);
+
+      // Questions this answer now covers become ready to fill. Everything
+      // else, including the user's ticks, stays as it was.
+      const data = { ...view.data, answers };
+      const covered = view.rows.flatMap((row) => {
+        if (row.decision.status !== "needs_you" || !row.decision.canSave) return [];
+        const decision = matchField(row.field, data);
+        return decision.status === "needs_you" && decision.canSave ? [] : [{ ...row, decision }];
+      });
+      const byKey = new Map(covered.map((row) => [row.field.key, row]));
+      setView((current) =>
+        // A rescan may have replaced the view meanwhile; it has newer answers.
+        current === view
+          ? { ...view, data, rows: view.rows.map((row) => byKey.get(row.field.key) ?? row) }
+          : current,
+      );
+      setSelected((current) => {
+        const next = new Set(current);
+        for (const row of covered) {
+          // An AI draft is only ever ticked by the user.
+          if (row.decision.status === "ready" && !drafts[row.field.key]) next.add(row.field.key);
+        }
+        return next;
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSavingKey(null);
+    }
+  }
+
   function toggle(key: string) {
     setSelected((current) => {
       const next = new Set(current);
@@ -752,6 +961,24 @@ function App() {
   );
   const draftable = manual.filter(canDraft);
   const skipped = view.rows.filter((r) => r.decision.status === "skip").length;
+  const unsaved = view.rows.filter(
+    (r) => !drafts[r.field.key] && isUnsavedOnPage(r.field, view.data),
+  );
+  const unsavedRow = (field: FieldDescriptor, note: string, canSave: boolean) => (
+    <UnsavedRow
+      key={field.key}
+      field={field}
+      note={note}
+      canSave={canSave}
+      editing={editing[field.key]}
+      savedAs={savedEntryFor(field.label, view.data.answers)?.question ?? null}
+      saving={savingKey === field.key}
+      onEdit={() => void editAnswer(field)}
+      onChange={(value) => setEditing((current) => ({ ...current, [field.key]: value }))}
+      onSave={() => void saveAnswer(field, editing[field.key] ?? "")}
+      onCancel={() => closeEditor(field.key)}
+    />
+  );
   const resultFor = (key: string) => results?.find((r) => r.key === key);
   const filledCount = results?.filter((r) => r.ok).length ?? 0;
 
@@ -856,6 +1083,9 @@ function App() {
               result={resultFor(field.key)}
               onToggle={() => toggle(field.key)}
               onChange={(value) => editDraft(field.key, value)}
+              saved={savedValues[field.key] === drafts[field.key]!.value.trim()}
+              saving={savingKey === field.key}
+              onSave={() => void saveAnswer(field, drafts[field.key]!.value)}
             />
           ))}
         </section>
@@ -875,19 +1105,18 @@ function App() {
               </button>
             )}
           </div>
-          {manual.map(({ field, decision }) => (
-            <div className="row manual" key={field.key}>
-              <span className="row-body">
-                <span className="row-label">
-                  {field.label}
-                  {field.required && <span className="req"> required</span>}
-                </span>
-                {decision.status === "needs_you" && (
-                  <span className="row-note">{decision.reason}</span>
-                )}
-              </span>
-            </div>
-          ))}
+          {manual.map(({ field, decision }) =>
+            decision.status === "needs_you"
+              ? unsavedRow(field, decision.reason, decision.canSave === true)
+              : null,
+          )}
+        </section>
+      )}
+
+      {unsaved.length > 0 && (
+        <section>
+          <h2>Answered on the page, not saved ({unsaved.length})</h2>
+          {unsaved.map(({ field }) => unsavedRow(field, field.currentValue, true))}
         </section>
       )}
 

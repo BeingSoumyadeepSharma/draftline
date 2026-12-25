@@ -507,3 +507,11 @@ describe("attaching files", () => {
     expect((attached as unknown as File[])[0]!.name).toBe("Letter.pdf");
   });
 });
+
+it("never reads password boxes", () => {
+  load("workday.html");
+  const text = document.querySelector<HTMLInputElement>("input[type='text']")!;
+  const count = detectFields(document, "acme.wd1.myworkdayjobs.com")!.length;
+  text.type = "password";
+  expect(detectFields(document, "acme.wd1.myworkdayjobs.com")!).toHaveLength(count - 1);
+});

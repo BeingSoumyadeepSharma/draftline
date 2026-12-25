@@ -196,7 +196,7 @@ function isSkipped(element: HTMLElement): boolean {
   const type = element.getAttribute("type");
   return (
     element.getAttribute("aria-hidden") === "true" ||
-    (type !== null && ["hidden", "submit", "button", "reset", "image"].includes(type))
+    (type !== null && ["hidden", "submit", "button", "reset", "image", "password"].includes(type))
   );
 }
 
