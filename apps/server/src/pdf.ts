@@ -1,29 +1,27 @@
 /**
  * Builds the resume and cover letter PDFs with pdfkit (pure JavaScript, no
- * browser needed). Pages are A4 and use the built-in Helvetica fonts.
+ * browser needed). Pages are A4 and use PDF's built-in fonts. This file decides
+ * what a resume says; resume-templates.ts decides how it looks.
  *
- * The resume's text comes from the profile itself, chosen by the tailored
- * resume's ids, so the PDF can only contain what the user wrote or approved.
+ * A tailored resume's text comes from the profile itself, chosen by ids, so the
+ * PDF can only contain what the user wrote or approved. The general resume
+ * takes its facts from the profile too, with bullets the user may have reworded.
  *
  * Limitation: the built-in fonts cover Western European characters only.
  * Other scripts would need an embedded font.
  */
 import PDFDocument from "pdfkit";
-import type { CoverLetter, Profile, TailoredResume } from "@draftline/shared";
+import type { CoverLetter, GeneralResume, Profile, TailoredResume } from "@draftline/shared";
+import {
+  drawResume,
+  toBuffer,
+  type ResumeEntry,
+  type ResumeSection,
+  type ResumeView,
+} from "./resume-templates.js";
 
 const MARGIN = 50;
 const MUTED = "#555555";
-
-/** Collects pdfkit's output stream into one buffer. */
-function toBuffer(doc: PDFKit.PDFDocument): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
-  return new Promise((resolve, reject) => {
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-    doc.on("error", reject);
-    doc.end();
-  });
-}
 
 function newDocument(title: string, author: string): PDFKit.PDFDocument {
   return new PDFDocument({
@@ -33,118 +31,111 @@ function newDocument(title: string, author: string): PDFKit.PDFDocument {
   });
 }
 
+const contactDetails = ({ contact }: Profile): string[] =>
+  [contact.location, contact.email, contact.phone, ...contact.links.map((link) => link.url)].filter(
+    Boolean,
+  );
+
 /** Name in large type, then location, email, phone and links on one line. */
 function writeHeader(doc: PDFKit.PDFDocument, profile: Profile): void {
   const { contact } = profile;
   doc.font("Helvetica-Bold").fontSize(20).fillColor("black").text(contact.fullName || " ");
-  const details = [
-    contact.location,
-    contact.email,
-    contact.phone,
-    ...contact.links.map((link) => link.url),
-  ].filter(Boolean);
+  const details = contactDetails(profile);
   if (details.length > 0) {
     doc.moveDown(0.2).font("Helvetica").fontSize(9.5).fillColor(MUTED).text(details.join("  ·  "));
   }
   doc.fillColor("black");
 }
 
-function writeSectionTitle(doc: PDFKit.PDFDocument, title: string): void {
-  doc.moveDown(0.9).font("Helvetica-Bold").fontSize(11).fillColor("black").text(title.toUpperCase());
-  const y = doc.y + 2;
-  doc
-    .moveTo(MARGIN, y)
-    .lineTo(doc.page.width - MARGIN, y)
-    .lineWidth(0.5)
-    .strokeColor("#999999")
-    .stroke();
-  doc.moveDown(0.4);
-}
-
 const dateRange = (start: string, end: string) =>
   [start, end].filter(Boolean).join(" – ");
 
-export async function renderResume(
-  profile: Profile,
-  spec: TailoredResume,
-): Promise<Buffer> {
-  const doc = newDocument(`${profile.contact.fullName} resume`, profile.contact.fullName);
-  writeHeader(doc, profile);
+/** What to print from the profile, with the wording already decided. */
+type ResumeChoice = {
+  headline: string;
+  summary: string;
+  roles: Array<{ roleId: string; bullets: string[] }>;
+  projectIds: string[];
+  skills: string[];
+};
 
-  if (spec.summary) {
-    writeSectionTitle(doc, "Summary");
-    doc.font("Helvetica").fontSize(10).text(spec.summary, { lineGap: 1.5 });
-  }
-
-  const roles = spec.roles.flatMap(({ roleId, bulletIds }) => {
+/** Turns the profile and a choice from it into sections for a template. */
+function resumeView(profile: Profile, choice: ResumeChoice): ResumeView {
+  const entry = (values: Partial<ResumeEntry>): ResumeEntry => ({
+    title: "", place: "", dates: "", text: "", link: "", bullets: [], ...values,
+  });
+  const roles = choice.roles.flatMap(({ roleId, bullets }) => {
     const role = profile.experience.find((r) => r.id === roleId);
-    return role ? [{ role, bulletIds }] : [];
-  });
-  if (roles.length > 0) {
-    writeSectionTitle(doc, "Experience");
-    roles.forEach(({ role, bulletIds }, index) => {
-      if (index > 0) doc.moveDown(0.6);
-      doc
-        .font("Helvetica-Bold")
-        .fontSize(10.5)
-        .text([role.title, role.company].filter(Boolean).join(", "));
-      const meta = [role.location, dateRange(role.startDate, role.endDate)].filter(Boolean);
-      if (meta.length > 0) {
-        doc.font("Helvetica").fontSize(9.5).fillColor(MUTED).text(meta.join("  ·  ")).fillColor("black");
-      }
-      const bullets = bulletIds.flatMap((id) => {
-        const bullet = role.bullets.find((b) => b.id === id);
-        return bullet?.text.trim() ? [bullet.text.trim()] : [];
-      });
-      if (bullets.length > 0) {
-        doc.moveDown(0.2).font("Helvetica").fontSize(10);
-        doc.list(bullets, { bulletRadius: 1.5, textIndent: 10, lineGap: 1.5 });
-      }
+    if (!role) return [];
+    return entry({
+      title: [role.title, role.company].filter(Boolean).join(", "),
+      place: role.location,
+      dates: dateRange(role.startDate, role.endDate),
+      bullets: bullets.map((b) => b.trim()).filter(Boolean),
     });
-  }
-
-  const projects = spec.projectIds.flatMap((id) => {
+  });
+  const projects = choice.projectIds.flatMap((id) => {
     const project = profile.projects.find((p) => p.id === id);
-    return project ? [project] : [];
+    return project
+      ? [entry({ title: project.name, text: project.description, link: project.url })]
+      : [];
   });
-  if (projects.length > 0) {
-    writeSectionTitle(doc, "Projects");
-    projects.forEach((project, index) => {
-      if (index > 0) doc.moveDown(0.4);
-      doc.font("Helvetica-Bold").fontSize(10.5).text(project.name);
-      if (project.description) doc.font("Helvetica").fontSize(10).text(project.description, { lineGap: 1.5 });
-      if (project.url) doc.font("Helvetica").fontSize(9.5).fillColor(MUTED).text(project.url).fillColor("black");
-    });
-  }
-
-  if (profile.education.length > 0) {
-    writeSectionTitle(doc, "Education");
-    profile.education.forEach((school, index) => {
-      if (index > 0) doc.moveDown(0.4);
-      const degree = [school.degree, school.field].filter(Boolean).join(", ");
-      doc.font("Helvetica-Bold").fontSize(10.5).text([degree, school.school].filter(Boolean).join(" — "));
-      const dates = dateRange(school.startDate, school.endDate);
-      if (dates) doc.font("Helvetica").fontSize(9.5).fillColor(MUTED).text(dates).fillColor("black");
-      if (school.details) doc.font("Helvetica").fontSize(10).text(school.details, { lineGap: 1.5 });
-    });
-  }
-
-  if (profile.certifications.length > 0) {
-    writeSectionTitle(doc, "Certifications");
-    doc.font("Helvetica").fontSize(10);
-    doc.list(
-      profile.certifications.map((c) => [c.name, c.issuer, c.date].filter(Boolean).join(", ")),
-      { bulletRadius: 1.5, textIndent: 10, lineGap: 1.5 },
-    );
-  }
-
-  if (spec.skills.length > 0) {
-    writeSectionTitle(doc, "Skills");
-    doc.font("Helvetica").fontSize(10).text(spec.skills.join(", "), { lineGap: 1.5 });
-  }
-
-  return toBuffer(doc);
+  const schools = profile.education.map((school) =>
+    entry({
+      title: [[school.degree, school.field].filter(Boolean).join(", "), school.school]
+        .filter(Boolean)
+        .join(" — "),
+      dates: dateRange(school.startDate, school.endDate),
+      text: school.details,
+    }),
+  );
+  const sections: ResumeSection[] = [
+    { title: "Summary", kind: "text", text: choice.summary },
+    { title: "Experience", kind: "entries", entries: roles },
+    { title: "Projects", kind: "entries", entries: projects },
+    { title: "Education", kind: "entries", entries: schools },
+    {
+      title: "Certifications",
+      kind: "list",
+      items: profile.certifications.map((c) => [c.name, c.issuer, c.date].filter(Boolean).join(", ")),
+    },
+    { title: "Skills", kind: "words", items: choice.skills },
+  ];
+  return {
+    name: profile.contact.fullName,
+    headline: choice.headline,
+    contact: contactDetails(profile),
+    sections: sections.filter((section) => {
+      if (section.kind === "text") return section.text !== "";
+      return (section.kind === "entries" ? section.entries : section.items).length > 0;
+    }),
+  };
 }
+
+/** A resume tailored to one job, always in the Classic template. */
+export async function renderResume(profile: Profile, spec: TailoredResume): Promise<Buffer> {
+  const roles = spec.roles.map(({ roleId, bulletIds }) => {
+    const role = profile.experience.find((r) => r.id === roleId);
+    return {
+      roleId,
+      bullets: bulletIds.flatMap((id) => role?.bullets.find((b) => b.id === id)?.text ?? []),
+    };
+  });
+  return drawResume(resumeView(profile, { ...spec, headline: "", roles }), "classic");
+}
+
+/** The general resume's text, before a template lays it out. */
+export const generalResumeView = (profile: Profile, resume: GeneralResume): ResumeView =>
+  resumeView(profile, {
+    ...resume,
+    roles: resume.roles.map(({ roleId, bullets }) => ({
+      roleId,
+      bullets: bullets.map((b) => b.text),
+    })),
+  });
+
+export const renderGeneralResume = (profile: Profile, resume: GeneralResume): Promise<Buffer> =>
+  drawResume(generalResumeView(profile, resume), resume.template);
 
 export async function renderCoverLetter(
   profile: Profile,

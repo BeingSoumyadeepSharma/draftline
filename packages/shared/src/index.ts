@@ -224,6 +224,8 @@ export type BackupSummary = {
   name: string;
   /** The saved resume's file name. */
   resume: string | null;
+  /** Whether there's a general resume from the Resume tab. */
+  generalResume: boolean;
   /** Saved answers that aren't blank. */
   answers: number;
   applications: number;
@@ -396,6 +398,87 @@ export const TailoredResumeOutputSchema = z.object({
 export const CoverLetterOutputSchema = z.object({
   paragraphs: z.array(z.string()),
   sourceIds: z.array(z.string()),
+  note: z.string(),
+});
+
+// --- General resume (the Resume tab) ---
+
+export const RESUME_TEMPLATES = ["classic", "traditional", "modern", "compact", "sidebar"] as const;
+export type ResumeTemplate = (typeof RESUME_TEMPLATES)[number];
+
+export const RESUME_TEMPLATE_INFO: Record<
+  ResumeTemplate,
+  { name: string; description: string; atsFriendly: boolean }
+> = {
+  classic: { name: "Classic", description: "Plain and clear. A safe choice for any job.", atsFriendly: true },
+  traditional: { name: "Traditional", description: "Serif type and a centred name, for formal fields.", atsFriendly: true },
+  modern: { name: "Modern", description: "A touch of colour, still one simple column.", atsFriendly: true },
+  compact: { name: "Compact", description: "Smaller type and margins, for a long history.", atsFriendly: true },
+  sidebar: {
+    name: "Sidebar",
+    description: "Two columns. Best for sending to a person, as some ATS mix up columns.",
+    atsFriendly: false,
+  },
+};
+
+/**
+ * One bullet on the general resume. Unlike a tailored resume, its wording may
+ * differ from the profile's. `from` is the profile's wording that `text` was
+ * based on: if the profile changes later, the rewording no longer applies.
+ */
+const ResumeBulletSchema = z.object({
+  id: z.string(),
+  text: z.string().max(2000),
+  from: z.string(),
+});
+export type ResumeBullet = z.infer<typeof ResumeBulletSchema>;
+
+/** A resume for any application, not one job. Facts still come from the profile, by id. */
+export const GeneralResumeSchema = z.object({
+  template: z.enum(RESUME_TEMPLATES),
+  /** The kind of role to aim at. Only guides the AI; never printed. */
+  target: z.string().max(200),
+  /** The line under the name, like "Backend Engineer". */
+  headline: z.string().max(200),
+  summary: z.string().max(3000),
+  roles: z
+    .array(z.object({ roleId: z.string(), bullets: z.array(ResumeBulletSchema).max(100) }))
+    .max(100),
+  projectIds: z.array(z.string()).max(100),
+  skills: z.array(z.string().max(500)).max(500),
+});
+export type GeneralResume = z.infer<typeof GeneralResumeSchema>;
+
+export const WriteResumeSchema = GeneralResumeSchema.pick({ template: true, target: true });
+export type WriteResume = z.infer<typeof WriteResumeSchema>;
+
+/** One result of reading the finished PDF back the way an ATS does. */
+export type ResumeCheck = { ok: boolean; text: string };
+
+export type GeneralResumeView = {
+  content: GeneralResume;
+  /** Profile facts the AI said the summary uses. */
+  sources: Source[];
+  note: string;
+  updatedAt: string;
+  /** Whether the extension attaches this resume, and if that copy is up to date. */
+  attached: "no" | "current" | "outdated";
+  checks: ResumeCheck[];
+};
+
+/** What the model returns when writing a general resume, before checks. */
+export const GeneralResumeOutputSchema = z.object({
+  headline: z.string(),
+  summary: z.string(),
+  summarySourceIds: z.array(z.string()),
+  roles: z.array(
+    z.object({
+      roleId: z.string(),
+      bullets: z.array(z.object({ id: z.string(), text: z.string() })),
+    }),
+  ),
+  projectIds: z.array(z.string()),
+  skills: z.array(z.string()),
   note: z.string(),
 });
 

@@ -15,6 +15,8 @@ import type {
   DiscoveryPreferences,
   DiscoveryState,
   DocumentKind,
+  GeneralResume,
+  GeneralResumeView,
   JobDocuments,
   JobEvent,
   JobListItem,
@@ -26,6 +28,7 @@ import type {
   Status,
   TailoredResume,
   TrackingUpdate,
+  WriteResume,
 } from "@draftline/shared";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -90,6 +93,19 @@ export const api = {
   /** Opened in a new tab; the time stops the browser showing an old copy. */
   previewUrl: (id: string, kind: DocumentKind) =>
     `/api/jobs/${id}/documents/${kind}/preview?t=${Date.now()}`,
+
+  // Resume tab
+  getGeneralResume: () => request<GeneralResumeView | null>("/general-resume"),
+  /** With AI, or in the profile's own words. Replaces any earlier resume. */
+  writeGeneralResume: (input: WriteResume, useAi: boolean) =>
+    request<GeneralResumeView>(`/general-resume/write${useAi ? "" : "?ai=0"}`, json("POST", input)),
+  saveGeneralResume: (content: GeneralResume) =>
+    request<GeneralResumeView>("/general-resume", json("PUT", content)),
+  attachGeneralResume: () =>
+    request<ResumeFileMeta>("/general-resume/attach", { method: "POST" }),
+  /** The version makes the browser load the PDF again after a change. */
+  generalResumePdfUrl: (version: number) => `/api/general-resume/pdf?v=${version}`,
+  generalResumeDownloadUrl: "/api/general-resume/pdf?download=1",
 
   // Backup tab. The two addresses are opened as downloads.
   backupUrl: "/api/backup",

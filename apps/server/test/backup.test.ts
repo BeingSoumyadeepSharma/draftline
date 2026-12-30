@@ -25,6 +25,13 @@ function filledStore() {
     contact: { ...EMPTY_PROFILE.contact, fullName: "Zoë Tester" },
   });
   store.saveResumeFile("zoe.pdf", PDF);
+  store.saveGeneralResume({
+    content: {
+      template: "modern", target: "", headline: "Tester", summary: "", roles: [], projectIds: [], skills: [],
+    },
+    sources: [],
+    note: "",
+  });
   store.createAnswer({ question: "Editor?", answer: "Vim", category: "general" });
   const job = store.upsertJob({
     url: "https://jobs.example.com/1",
@@ -111,6 +118,15 @@ describe("backup and restore", () => {
     const target = createStore(":memory:");
     target.restoreBackup(JSON.stringify(old));
     expect(target.listJobs()[0]!.notes).toBe("");
+  });
+
+  it("restores backups made before the Resume tab existed", () => {
+    const old = JSON.parse(text);
+    delete old.tables.general_resume;
+    const target = createStore(":memory:");
+    target.restoreBackup(JSON.stringify(old));
+    expect(target.getGeneralResume()).toBeNull();
+    expect(target.getProfile().contact.fullName).toBe("Zoë Tester");
   });
 
   type Editable = { version: number; tables: Record<string, Array<Record<string, unknown>>> };

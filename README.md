@@ -1,6 +1,6 @@
 # Draftline
 
-A job application assistant that runs on your own machine. It keeps your profile and saved answers, fills job applications on Greenhouse, Lever, Ashby, Workday and LinkedIn Easy Apply from them, can use AI to check your fit, draft answers and tailor your resume and cover letter, tracks every application with follow-up reminders, and finds new jobs on the company job boards you choose. You review everything and submit applications yourself.
+A job application assistant that runs on your own machine. It keeps your profile and saved answers, fills job applications on Greenhouse, Lever, Ashby, Workday and LinkedIn Easy Apply from them, can use AI to write your resume, check your fit, draft answers and tailor your resume and cover letter, tracks every application with follow-up reminders, and finds new jobs on the company job boards you choose. You review everything and submit applications yourself.
 
 ## Run it
 
@@ -15,11 +15,22 @@ Open http://127.0.0.1:5173 and choose an AI provider under **AI settings**. Draf
 
 Your profile and API key are stored in `data/draftline.db`, which is ignored by git. Importing a resume sends it to the provider you chose: Claude receives the PDF, and other providers receive its text.
 
+## Write your resume
+
+The **Resume** tab makes one general resume from your profile, for any application:
+
+- **Write it with AI**, or start from your profile's own text without AI. The AI picks your strongest points, rewords bullets and writes a headline and summary. Each reworded bullet shows your original beside it. If a rewording contains a number your original doesn't have, Draftline keeps your wording. Employers, titles, dates and schools always come from your profile.
+- **Choose a template:** Classic, Traditional, Modern and Compact are single-column and ATS-friendly (easy for applicant tracking systems to read). Sidebar has two columns and is better for sending to a person.
+- **Check it:** Draftline reads the finished PDF back as text and lists problems, such as missing contact details or dates. Every ATS is different, so passing isn't a guarantee.
+- **Use it:** download the PDF, or choose **Attach to applications** to make it the resume the extension attaches. That replaces the PDF saved in your profile.
+
+PDFs use A4 pages and fonts that cover Western European characters only. To tailor a resume to one job, use **Applications**.
+
 ## Back up your data
 
 Your data exists only on your computer, so back it up now and then. The **Backup** tab can:
 
-- **Download a backup:** one file with your profile, resume, saved answers, applications, tailored documents and job searches. API keys, AI settings and search source settings are left out. The file isn't encrypted, so keep it somewhere private.
+- **Download a backup:** one file with your profile, resumes, saved answers, applications, tailored documents and job searches. API keys, AI settings and search source settings are left out. The file isn't encrypted, so keep it somewhere private.
 - **Restore a backup:** Draftline checks the file and shows what's in it before replacing anything. The last restore can be undone.
 - **Export your applications** as a CSV file for Excel or Google Sheets.
 
@@ -71,13 +82,14 @@ Chrome extension (apps/extension)          Local server (apps/server, port 8787)
      detect.ts  reads the form and job              ▲
      fill.ts    fills the fields                     │ fetch /api/... (via Vite proxy)
                                              Web app (apps/web, port 5173)
-                                               Profile, Saved answers, Backup, ...
+                                               Profile, Resume, Saved answers, ...
 ```
 
 - Rule-based filling (`apps/extension/src/match.ts`) runs without AI.
 - AI calls always go through the local server, which holds the API key.
 - Job discovery (`apps/server/src/discovery.ts`) finds jobs two ways on your chosen interval (every 15 minutes by default) while the server runs: searches by position across companies (`search.ts`: Remotive and Arbeitnow without keys, Adzuna and Brave web search with free keys), and the public job boards of companies you follow. The extension shows a desktop notification for each newly posted match.
 - Backup and restore (`apps/server/src/backup.ts`) copies the tables listed in `BACKUP_TABLES`. Add any new table there, unless it holds keys.
+- Resume PDFs: `apps/server/src/pdf.ts` decides what a resume says, `resume-templates.ts` how each template looks, and `resume-check.ts` reads the result back.
 - Types and schemas shared by all three parts live in `packages/shared`.
 
 Each source file starts with a comment explaining its job; start with

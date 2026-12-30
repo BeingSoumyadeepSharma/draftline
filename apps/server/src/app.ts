@@ -6,6 +6,7 @@
  *   /api/status, /api/settings/ai   whether AI is set up, and its settings
  *   /api/profile                    the profile, as one JSON document
  *   /api/resume/*                   resume import (AI) and the stored PDF
+ *   /api/general-resume/*           the Resume tab: write (AI), edit, PDF, attach
  *   /api/jobs/*                     job fit analysis and answer drafts (AI),
  *                                   and tailored resume / cover letter PDFs
  *   /api/jobs/:id/tracking, ...     application status, follow-ups, timeline
@@ -30,6 +31,8 @@ import {
   MarkAppliedSchema,
   AnswerInputSchema,
   EXTENSION_ID,
+  GeneralResumeSchema,
+  WriteResumeSchema,
   ProfileSchema,
   SearchProvidersInputSchema,
   type AiSettingsView,
@@ -42,6 +45,7 @@ import {
   type AnswerDraft,
   type DiscoveryState,
   type DocumentKind,
+  type GeneralResumeView,
   type JobDocuments,
   type JobEvent,
   type JobListItem,
@@ -58,8 +62,10 @@ import { fetchBoard, parseBoardUrl } from "./boards.js";
 import { discoveryDeps, isDiscoveryRunning, nextRunAt, runDiscovery } from "./discovery.js";
 import { resolveSearchSettings, searchProvidersView, type SearchEnv } from "./search.js";
 import { cleanTailoredResume, draftCoverLetter, tailorResume } from "./documents.js";
+import { cleanGeneralResume, hasEnoughFacts, resumeFromProfile, writeGeneralResume } from "./general-resume.js";
 import { analyzeJob, buildFacts, draftAnswers } from "./jobs.js";
-import { documentFileName, renderCoverLetter, renderResume } from "./pdf.js";
+import { documentFileName, renderCoverLetter, renderGeneralResume, renderResume } from "./pdf.js";
+import { checkResume } from "./resume-check.js";
 import { today, type JobRow, type Store } from "./store.js";
 
 export const SERVER_PORT = 8787;
@@ -419,6 +425,84 @@ export function createApp({ store, ai, hasEnvClaudeKey, fetchBoards, env }: Deps
       name: file.name,
       base64: Buffer.from(file.data).toString("base64"),
     });
+  });
+
+  // --- General resume (the Resume tab) ---
+  // One resume for any application. It can be written by the AI or started
+  // from the profile as it is, then edited, and attached by the extension.
+
+  const NO_RESUME = "Create your resume first";
+  const EMPTY_PROFILE_MESSAGE =
+    "Add your name and some experience, education, projects or skills in Profile first.";
+
+  /** The saved resume, matched to the current profile, and its PDF. */
+  const generalResume = async () => {
+    const saved = store.getGeneralResume();
+    if (!saved) return null;
+    const profile = store.getProfile();
+    const content = cleanGeneralResume(profile, saved.content);
+    return { saved, profile, content, pdf: await renderGeneralResume(profile, content) };
+  };
+
+  const generalResumeView = async (): Promise<GeneralResumeView | null> => {
+    const resume = await generalResume();
+    if (!resume) return null;
+    const { saved, profile, content, pdf } = resume;
+    return { ...saved, content, checks: await checkResume(profile, content, pdf) };
+  };
+
+  app.get("/api/general-resume", async (c) =>
+    c.json<GeneralResumeView | null>(await generalResumeView()),
+  );
+
+  // Replaces any earlier version. "?ai=0" uses the profile's wording as it is.
+  app.post("/api/general-resume/write", jsonBodyLimit, async (c) => {
+    const parsed = WriteResumeSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json(fail("Invalid request"), 400);
+    const profile = store.getProfile();
+    if (!hasEnoughFacts(profile)) return c.json(fail(EMPTY_PROFILE_MESSAGE), 400);
+    if (c.req.query("ai") === "0") {
+      const content = resumeFromProfile(profile, parsed.data);
+      store.saveGeneralResume({ content, sources: [], note: "" });
+      return c.json<GeneralResumeView | null>(await generalResumeView());
+    }
+    if (!aiView().configured) {
+      return c.json(fail("Set up an AI provider in AI settings first."), 503);
+    }
+    try {
+      store.saveGeneralResume(await writeGeneralResume(ai.generate, profile, parsed.data));
+    } catch (error) {
+      return aiFailure(c, error);
+    }
+    return c.json<GeneralResumeView | null>(await generalResumeView());
+  });
+
+  app.put("/api/general-resume", jsonBodyLimit, async (c) => {
+    const parsed = GeneralResumeSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json(fail("Part of the resume is too long to save"), 400);
+    const content = cleanGeneralResume(store.getProfile(), parsed.data);
+    if (!store.updateGeneralResume(content)) return c.json(fail(NO_RESUME), 404);
+    return c.json<GeneralResumeView | null>(await generalResumeView());
+  });
+
+  app.get("/api/general-resume/pdf", async (c) => {
+    const resume = await generalResume();
+    if (!resume) return c.json(fail(NO_RESUME), 404);
+    const name = documentFileName(resume.profile.contact.fullName, "Resume", "");
+    const how = c.req.query("download") === "1" ? "attachment" : "inline";
+    return c.body(new Uint8Array(resume.pdf), 200, {
+      "content-type": "application/pdf",
+      "content-disposition": `${how}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "cache-control": "no-store",
+    });
+  });
+
+  // Makes it the resume the extension attaches, replacing the saved PDF.
+  app.post("/api/general-resume/attach", async (c) => {
+    const resume = await generalResume();
+    if (!resume) return c.json(fail(NO_RESUME), 404);
+    const name = documentFileName(resume.profile.contact.fullName, "Resume", "");
+    return c.json<ResumeFileMeta>(store.attachGeneralResume(name, resume.pdf));
   });
 
   // --- Application tracking (Phase 6) ---

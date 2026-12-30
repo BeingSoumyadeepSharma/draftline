@@ -12,6 +12,7 @@ import { api } from "./api";
 const ROWS: Array<[string, (summary: BackupSummary) => string | number]> = [
   ["Name", (s) => s.name || "None"],
   ["Resume", (s) => s.resume ?? "None"],
+  ["General resume", (s) => (s.generalResume ? "Yes" : "None")],
   ["Saved answers", (s) => s.answers],
   ["Applications", (s) => s.applications],
   ["Tailored documents", (s) => s.documents],
