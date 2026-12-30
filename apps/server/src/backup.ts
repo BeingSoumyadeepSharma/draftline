@@ -21,6 +21,7 @@ import {
   APPLICATION_STATUSES,
   DiscoveryPreferencesSchema,
   DOCUMENT_KINDS,
+  GeneralResumeSchema,
   ProfileSchema,
   type ApplicationStatus,
   type BackupInfo,
@@ -35,6 +36,7 @@ const BACKUP_TABLES = [
   "profile",
   "answers",
   "resume_file",
+  "general_resume",
   "jobs",
   "documents",
   "job_events",
@@ -45,6 +47,9 @@ const BACKUP_TABLES = [
   "discovery_settings",
 ] as const;
 type TableName = (typeof BACKUP_TABLES)[number];
+
+/** Tables that backups made by earlier versions don't have. They restore as empty. */
+const ADDED_LATER: ReadonlySet<TableName> = new Set<TableName>(["general_resume"]);
 
 /** Files (PDFs) are stored as base64 inside the JSON. */
 const BlobSchema = z.strictObject({ base64: z.base64() });
@@ -110,6 +115,10 @@ const VALUE_CHECKS: Partial<Record<TableName, Record<string, (value: Row[string]
     content: parsesAs(DocumentContentSchema),
     sources: parsesAs(z.array(z.object({ label: z.string() }))),
   },
+  general_resume: {
+    content: parsesAs(GeneralResumeSchema),
+    sources: parsesAs(z.array(z.object({ label: z.string() }))),
+  },
   discovery_sources: { url: isWebAddress },
   discovered_jobs: {
     url: isWebAddress,
@@ -135,6 +144,7 @@ function summarize({ createdAt, tables }: Pick<Backup, "createdAt" | "tables">):
     createdAt,
     name: profile ? ProfileSchema.parse(JSON.parse(profile.data as string)).contact.fullName : "",
     resume: (tables.resume_file[0]?.name as string | undefined) ?? null,
+    generalResume: tables.general_resume.length > 0,
     answers: tables.answers.filter((row) => (row.answer as string).trim()).length,
     applications: tables.jobs.length,
     documents: tables.documents.length,
@@ -193,7 +203,7 @@ export function createBackupStore(db: DatabaseSync) {
     }
     const tables = {} as Record<TableName, Row[]>;
     for (const table of BACKUP_TABLES) {
-      const rows = parsed.data.tables[table];
+      const rows = parsed.data.tables[table] ?? (ADDED_LATER.has(table) ? [] : undefined);
       if (!rows) throw new BackupError(DAMAGED);
       const columns = columnsOf(table);
       const names = new Set(columns.map((column) => column.name));

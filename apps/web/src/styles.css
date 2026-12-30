@@ -662,3 +662,141 @@ a.ghost {
   font-weight: 400;
   color: var(--muted);
 }
+
+/* --- Resume tab --- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+fieldset.plain,
+.templates {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.write-target {
+  margin-top: 12px;
+}
+
+.templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.template {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.template:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.template:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The whole card is the control; the radio button stays for the keyboard. */
+.template input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.template-name {
+  font-weight: 600;
+}
+
+/* Paper stays white in dark mode. */
+.sketch {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.resume-side {
+  min-width: 0;
+}
+
+.resume-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 210 / 297;
+  max-height: 85vh;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.bullet-text {
+  display: block;
+  resize: none;
+  field-sizing: content;
+}
+
+.original {
+  display: block;
+  margin-top: 4px;
+}
+
+.checks {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.checks li > span:first-child {
+  width: 12px;
+  flex: none;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.checks li.check-bad > span:first-child {
+  color: var(--danger);
+}
+
+/* With room to spare, the editor and preview sit side by side, wider than
+   the rest of the app. */
+@media (min-width: 1100px) {
+  .resume-layout {
+    --wide: min(1240px, 100vw - 48px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+    width: var(--wide);
+    margin-left: calc((100% - var(--wide)) / 2);
+  }
+
+  .resume-side {
+    position: sticky;
+    top: 14px;
+  }
+}

@@ -1,5 +1,5 @@
 /**
- * Entry point of the web app (http://127.0.0.1:5173): a top bar with six tabs.
+ * Entry point of the web app (http://127.0.0.1:5173): a top bar with seven tabs.
  *
  * All pages stay mounted and are hidden with the `hidden` attribute, so
  * switching tabs never loses unsaved edits.
@@ -15,10 +15,12 @@ import { ApplicationsPage } from "./ApplicationsPage";
 import { BackupPage } from "./BackupPage";
 import { DiscoverPage } from "./DiscoverPage";
 import { ProfilePage } from "./ProfilePage";
+import { ResumePage } from "./ResumePage";
 import "./styles.css";
 
 const TABS = [
   { id: "profile", label: "Profile" },
+  { id: "resume", label: "Resume" },
   { id: "answers", label: "Saved answers" },
   { id: "discover", label: "Discover" },
   { id: "applications", label: "Applications" },
@@ -37,6 +39,7 @@ function readHash(): { tab: TabId; jobId: string | null } {
 function App() {
   const [route, setRoute] = useState(readHash);
   const [aiVersion, setAiVersion] = useState(0);
+  const [resumeVersion, setResumeVersion] = useState(0);
   const { tab } = route;
 
   useEffect(() => {
@@ -68,7 +71,13 @@ function App() {
       </header>
       {/* Pages stay mounted so switching tabs never loses unsaved edits. */}
       <main hidden={tab !== "profile"}>
-        <ProfilePage aiVersion={aiVersion} />
+        <ProfilePage aiVersion={aiVersion} resumeVersion={resumeVersion} />
+      </main>
+      <main hidden={tab !== "resume"}>
+        <ResumePage
+          active={tab === "resume"}
+          onAttached={() => setResumeVersion((v) => v + 1)}
+        />
       </main>
       <main hidden={tab !== "answers"}>
         <AnswersPage />

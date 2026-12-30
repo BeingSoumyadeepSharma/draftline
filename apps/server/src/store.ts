@@ -6,6 +6,7 @@
  *   profile      one row: the whole profile as JSON
  *   answers      saved answers to common application questions
  *   resume_file  one row: the PDF the extension attaches
+ *   general_resume  one row: the resume written in the Resume tab
  *   jobs         jobs the user has opened, with any saved AI fit analysis and
  *                their tracking: status, applied date, follow-up date, notes
  *   documents    tailored resume and cover letter per job, with approved PDFs
@@ -32,6 +33,8 @@ import {
   APPLICATION_STATUS_LABELS,
   type CoverLetter,
   type DocumentKind,
+  type GeneralResume,
+  type GeneralResumeView,
   type JobAnalysis,
   type JobDocuments,
   type JobInput,
@@ -120,6 +123,14 @@ export function createStore(path: string) {
       name TEXT NOT NULL,
       data BLOB NOT NULL,
       uploaded_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS general_resume (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      content TEXT NOT NULL,
+      sources TEXT NOT NULL,
+      note TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      attached_at TEXT
     );
     CREATE TABLE IF NOT EXISTS jobs (
       id TEXT PRIMARY KEY,
@@ -264,6 +275,66 @@ export function createStore(path: string) {
            uploaded_at = excluded.uploaded_at`,
       ).run(name, data, uploadedAt);
       return { name, uploadedAt };
+    },
+
+    /** The general resume as last saved, or null before the first one. */
+    getGeneralResume(): Omit<GeneralResumeView, "checks"> | null {
+      const row = db
+        .prepare(
+          `SELECT g.content, g.sources, g.note, g.updated_at AS updatedAt,
+             g.attached_at AS attachedAt, f.uploaded_at AS fileAt, p.updated_at AS profileAt
+           FROM general_resume g
+           LEFT JOIN resume_file f ON f.id = 1
+           LEFT JOIN profile p ON p.id = 1
+           WHERE g.id = 1`,
+        )
+        .get() as unknown as
+        | (Record<"content" | "sources" | "note" | "updatedAt", string> &
+            Record<"attachedAt" | "fileAt" | "profileAt", string | null>)
+        | undefined;
+      if (!row) return null;
+      const { attachedAt } = row;
+      // Another PDF may have been uploaded since this one was attached.
+      const isAttached = attachedAt !== null && attachedAt === row.fileAt;
+      const changed =
+        isAttached && (row.updatedAt > attachedAt || (row.profileAt ?? "") > attachedAt);
+      return {
+        content: JSON.parse(row.content) as GeneralResume,
+        sources: JSON.parse(row.sources) as Source[],
+        note: row.note,
+        updatedAt: row.updatedAt,
+        attached: !isAttached ? "no" : changed ? "outdated" : "current",
+      };
+    },
+
+    /** Saves a newly written resume over any earlier one. */
+    saveGeneralResume(draft: { content: GeneralResume; sources: Source[]; note: string }): void {
+      db.prepare(
+        `INSERT INTO general_resume (id, content, sources, note, updated_at) VALUES (1, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET content = excluded.content, sources = excluded.sources,
+           note = excluded.note, updated_at = excluded.updated_at`,
+      ).run(
+        JSON.stringify(draft.content),
+        JSON.stringify(draft.sources),
+        draft.note,
+        new Date().toISOString(),
+      );
+    },
+
+    /** Saves the user's edits. False if there's no resume yet. */
+    updateGeneralResume(content: GeneralResume): boolean {
+      return (
+        db
+          .prepare("UPDATE general_resume SET content = ?, updated_at = ? WHERE id = 1")
+          .run(JSON.stringify(content), new Date().toISOString()).changes !== 0
+      );
+    },
+
+    /** Makes this PDF the one the extension attaches, replacing the saved file. */
+    attachGeneralResume(name: string, pdf: Buffer): ResumeFileMeta {
+      const meta = this.saveResumeFile(name, pdf);
+      db.prepare("UPDATE general_resume SET attached_at = ? WHERE id = 1").run(meta.uploadedAt);
+      return meta;
     },
 
     /** The saved AI settings, including the key. Never send this to a browser. */

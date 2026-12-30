@@ -396,9 +396,16 @@ function ProfileEditor({
 
 /**
  * The whole Profile tab. aiVersion changes when AI settings are saved,
- * so the import card can update.
+ * so the import card can update. resumeVersion changes when the Resume tab
+ * replaces the PDF to attach.
  */
-export function ProfilePage({ aiVersion }: { aiVersion: number }) {
+export function ProfilePage({
+  aiVersion,
+  resumeVersion,
+}: {
+  aiVersion: number;
+  resumeVersion: number;
+}) {
   const [saved, setSaved] = useState<Profile | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [aiConfigured, setAiConfigured] = useState(false);
@@ -431,6 +438,14 @@ export function ProfilePage({ aiVersion }: { aiVersion: number }) {
       .then((status) => setAiConfigured(status.aiConfigured))
       .catch((e: Error) => setError(e.message));
   }, [aiVersion]);
+
+  useEffect(() => {
+    if (resumeVersion === 0) return;
+    api
+      .resumeMeta()
+      .then(setResumeMeta)
+      .catch((e: Error) => setError(e.message));
+  }, [resumeVersion]);
 
   useEffect(() => {
     if (!dirty) return;
